@@ -258,24 +258,73 @@ namespace WebAPI.Business
             }
         }
 
+        // Méthode principale de calcul
         private static double ComputePvInstallationKWh(Installation inst)
         {
-            // Rendement spécifique (kWh/m2) selon type cellule
-            var tech = inst.SelectedSolarCellType?.ToLower() ?? string.Empty;
-            double specificYield = tech.Contains("mono") ? 250.0 : 175.0; // défaut poly si inconnu
+            double surface = CalculateSurface(inst);
+            double specificYield = GetSpecificYield(inst.SelectedSolarCellType);
+            double orientationFactor = CalculateOrientationFactor(inst.OrientationAzimut);
 
-            // Facteur orientation (simplifié) : 0° = 1.0, sinon +/-90° ~ 0.8
-            double orientation = inst.OrientationAzimut ?? 0;
-            double orientationFactor = Math.Abs(orientation) < 1 ? 1.0 : (Math.Abs(Math.Abs(orientation) - 90) < 1 ? 0.8 : 0.8); // si autre valeur, applique 0.8
+            return surface * specificYield * orientationFactor;
+        }
 
-            // Surface déjà calculée dans entité (Longueur*Largeur)
+        // Calcul de la surface
+        public static double CalculateSurface(Installation inst)
+        {
             double surface = inst.Surface ?? 0;
             if (surface <= 0)
             {
                 surface = (inst.Longueur ?? 0) * (inst.Largeur ?? 0);
             }
-            return surface * specificYield * orientationFactor;
+            return surface;
         }
+
+        // Rendement spécifique selon le type de cellule (kWh/m²/an)
+        // Basé sur les données fournies :
+        // - Monocristallin 40m² = 10000 kWh/an → 250 kWh/m²/an
+        // - Polycristallin 40m² = 7000 kWh/an → 175 kWh/m²/an
+        public static double GetSpecificYield(string? solarCellType)
+        {
+            var tech = solarCellType?.ToLower() ?? string.Empty;
+            
+            if (tech.Contains("mono"))
+                return 250.0; // Monocristallin : 10000 kWh / 40 m²
+            else if (tech.Contains("poly"))
+                return 175.0; // Polycristallin : 7000 kWh / 40 m²
+            else
+                return 175.0; // Défaut : Polycristallin
+        }
+
+        // Facteur d'orientation (azimut)
+        // Basé sur les spécifications :
+        // - Sud (0°) → 100% de production → facteur 1.0
+        // - Est ou Ouest (±90°) → 80% de production → facteur 0.8
+        public static double CalculateOrientationFactor(double? azimut)
+        {
+            double orientation = azimut ?? 0; // Défaut : plein sud
+            
+            // Plein sud (0°) = 100% de production
+            if (Math.Abs(orientation) == 0)
+                return 1.0;
+            
+            // Est ou Ouest (±90°) = 80% de production
+            if (Math.Abs(orientation) == 90)
+                return 0.8;
+            
+            // Pour les valeurs intermédiaires, interpolation linéaire
+            // Entre 0° et 90° : de 1.0 à 0.8
+            double absOrientation = Math.Abs(orientation);
+            if (absOrientation < 90)
+            {
+                // Interpolation linéaire : 1.0 - (orientation * 0.2 / 90)
+                return 1.0 - (absOrientation * 0.2 / 90.0);
+            }
+            
+            // Au-delà de 90° (vers le nord), production encore plus faible
+            return 0.8;
+        }
+
+
     }
 }
 
